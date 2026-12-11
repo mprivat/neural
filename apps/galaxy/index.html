@@ -19,12 +19,6 @@
           <span class="logo"><i></i>NEURAL</span>
           <span class="vault" id="vault-name"></span>
         </div>
-        <label class="search">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.6-3.6" /></svg>
-          <input id="search" type="search" placeholder="Search your brain" autocomplete="off" spellcheck="false" />
-          <kbd>/</kbd>
-        </label>
-        <ul id="results" hidden></ul>
       </div>
     </section>
 
@@ -61,6 +55,14 @@
     </section>
 
     <footer id="dock">
+      <div class="panel finder">
+        <ul id="results" hidden></ul>
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.6-3.6" /></svg>
+          <input id="search" type="search" placeholder="Search your brain" autocomplete="off" spellcheck="false" />
+          <kbd>/</kbd>
+        </label>
+      </div>
       <div class="panel timeline">
         <button id="play" class="icon" title="Replay how the vault grew" aria-label="Replay growth">
           <svg viewBox="0 0 24 24"><path class="fill" d="M8 5.5v13l11-6.5z" /></svg>

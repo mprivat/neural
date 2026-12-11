@@ -8,7 +8,6 @@
   --line-strong: rgba(150, 175, 255, 0.26);
   --radius: 14px;
   --gap: 14px;
-  --col: 340px;
   font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
   font-size: 13px;
   line-height: 1.45;
@@ -140,18 +139,16 @@ kbd {
   position: fixed;
   top: var(--gap);
   left: var(--gap);
-  width: var(--col);
 }
 
 .brand {
-  padding: 14px;
+  padding: 12px 16px;
 }
 
 .brand-row {
   display: flex;
   align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 12px;
+  gap: 22px;
 }
 
 .logo {
@@ -191,8 +188,8 @@ kbd {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 36px;
-  padding: 0 10px;
+  height: 38px;
+  padding: 0 12px;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: rgba(255, 255, 255, 0.035);
@@ -232,12 +229,29 @@ kbd {
   display: none;
 }
 
+/* Search sits just above the timeline; its results open upward. */
+.finder {
+  width: min(560px, calc(100vw - 2 * var(--gap)));
+  padding: 6px;
+  border-radius: 16px;
+}
+
+.finder:focus-within {
+  border-color: var(--line-strong);
+}
+
 #results {
-  margin: 10px -6px -6px;
+  margin: 0 0 6px;
   padding: 0;
   list-style: none;
-  max-height: min(46vh, 420px);
+  max-height: min(48vh, 440px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(150, 175, 255, 0.2) transparent;
+}
+
+#results[hidden] {
+  display: none;
 }
 
 #results li {
@@ -614,7 +628,7 @@ kbd {
   display: flex;
   align-items: center;
   gap: 2px;
-  max-width: calc(100vw - var(--col) * 2 - 80px);
+  max-width: max(320px, calc(100vw - 560px));
   height: 36px;
   padding: 0 6px;
   border: 1px solid var(--line);
@@ -756,6 +770,7 @@ kbd {
 }
 
 .timeline {
+  width: min(560px, calc(100vw - 2 * var(--gap)));
   display: flex;
   align-items: center;
   gap: 10px;
@@ -773,7 +788,8 @@ kbd {
 }
 
 #scrub {
-  width: min(34vw, 380px);
+  flex: 1;
+  min-width: 0;
   height: 18px;
   margin: 0;
   background: none;
@@ -800,7 +816,7 @@ kbd {
 }
 
 #date {
-  min-width: 152px;
+  min-width: 146px;
   font-size: 11.5px;
   color: var(--muted);
   text-align: right;
