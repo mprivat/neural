@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>Neural</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23070a14'/%3E%3Ccircle cx='16' cy='16' r='5' fill='%23ffb347'/%3E%3Ccircle cx='7' cy='9' r='2' fill='%235fdcff'/%3E%3Ccircle cx='25' cy='22' r='2' fill='%23b48cff'/%3E%3Cpath d='M7 9 16 16 25 22' stroke='%23ffffff55' fill='none'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div id="stage"></div>
+    <div id="vignette"></div>
+    <div id="labels"></div>
+
+    <section id="left">
+      <div class="panel brand">
+        <div class="brand-row">
+          <span class="logo"><i></i>NEURAL</span>
+          <span class="vault" id="vault-name"></span>
+        </div>
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.6-3.6" /></svg>
+          <input id="search" type="search" placeholder="Search your brain" autocomplete="off" spellcheck="false" />
+          <kbd>/</kbd>
+        </label>
+        <ul id="results" hidden></ul>
+      </div>
+      <article class="panel reader" id="reader" hidden>
+        <header>
+          <div class="reader-top">
+            <span class="chip" id="r-chip"></span>
+            <button id="r-close" class="icon" title="Close (Esc)" aria-label="Close">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+          </div>
+          <h1 id="r-title"></h1>
+          <div class="meta" id="r-meta"></div>
+        </header>
+        <div class="scroll" id="r-scroll">
+          <div class="md" id="r-body"></div>
+          <div id="r-links"></div>
+        </div>
+      </article>
+    </section>
+
+    <nav id="trail" hidden></nav>
+
+    <section id="right">
+      <div class="panel">
+        <h2>Topics</h2>
+        <ul id="topics"></ul>
+      </div>
+      <div class="panel">
+        <h2>Vault</h2>
+        <dl id="stats"></dl>
+      </div>
+    </section>
+
+    <footer id="dock">
+      <div class="panel timeline">
+        <button id="play" class="icon" title="Replay how the vault grew" aria-label="Replay growth">
+          <svg viewBox="0 0 24 24"><path class="fill" d="M8 5.5v13l11-6.5z" /></svg>
+        </button>
+        <input id="scrub" type="range" min="0" max="1000" value="1000" aria-label="Timeline" />
+        <span id="date"></span>
+      </div>
+      <div class="hints">
+        <span>Drag to orbit</span><span>Scroll to zoom</span><span>Click a star</span>
+        <span><kbd>T</kbd> tour</span><span><kbd>Esc</kbd> back</span>
+      </div>
+    </footer>
+
+    <div id="tooltip" class="panel" hidden></div>
+    <div id="loader"><div class="pulse"></div><p>Waking up your second brain</p></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

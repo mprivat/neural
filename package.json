@@ -1,0 +1,22 @@
+{
+  "name": "neural",
+  "private": true,
+  "type": "module",
+  "description": "A living 3D galaxy of an Obsidian vault",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @neural/galaxy",
+    "build": "npm run build -w @neural/galaxy",
+    "preview": "npm run preview -w @neural/galaxy",
+    "test": "vitest run",
+    "typecheck": "npm run typecheck --workspaces",
+    "check": "npm run typecheck && npm run test"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

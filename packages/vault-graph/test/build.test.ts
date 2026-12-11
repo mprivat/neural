@@ -1,0 +1,152 @@
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { buildVaultIndex, type VaultIndex } from '../src/index.ts';
+
+const files: Record<string, string> = {
+  'wiki/index.md': [
+    '# Index',
+    '## Overview',
+    'See [[Orion]] first.',
+    '## Projects',
+    '- [[Orion]] and [[lyra-engine|Lyra]]',
+    '## Meetings',
+    '### 2026-03-02',
+    '- [[meetings/2026-03-02/kickoff]]',
+  ].join('\n'),
+  'wiki/orion.md': [
+    '---',
+    'tags:',
+    '  - space',
+    '  - Telescope',
+    'created: 2026-01-15',
+    '---',
+    '# Orion — Deep Sky Survey',
+    '',
+    'Orion maps the sky. It builds on [[Lyra Engine]] and a [missing idea]([[nope]]).',
+    '',
+    '## Status',
+    'Active, see [[Not Written Yet]]. Inline #astro tag.',
+    '### Risks',
+    'Weather.',
+    '```',
+    '[[inside-code]] #notatag',
+    '## Not a heading',
+    '```',
+    'Also `[[inline-code]]` is ignored.',
+  ].join('\n'),
+  'wiki/lyra-engine.md': '# Lyra Engine\n\nA rendering core. [Kickoff notes](meetings/2026-03-02/kickoff.md).\n',
+  'wiki/meetings/2026-03-02/kickoff.md': [
+    '# Kickoff',
+    '**Date:** 2026-03-02',
+    '**Participants:** Ada Lovelace (A1), Grace Hopper (G2, G3), X9Z, others',
+    '',
+    'We agreed the Deep Space Network plan is sound.',
+  ].join('\n'),
+  'notes/2026-02-01-deep-space-network.md': '# Deep Space Network\n\nAntennas everywhere.\n',
+  'notes/loose.md': 'No heading here, just a thought about antennas.\n',
+  '.obsidian/ignored.md': '# Ignored\n[[Orion]]\n',
+};
+
+let root: string;
+let vault: VaultIndex;
+
+beforeAll(async () => {
+  root = await mkdtemp(join(tmpdir(), 'neural-vault-'));
+  for (const [path, body] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), body);
+  }
+  vault = await buildVaultIndex(root);
+});
+
+afterAll(() => rm(root, { recursive: true, force: true }));
+
+const node = (id: string) => vault.graph.nodes.find((n) => n.id === id);
+const hasLink = (kind: string, a: string, b: string) =>
+  vault.graph.links.some(
+    (l) => l.kind === kind && ((l.source === a && l.target === b) || (l.source === b && l.target === a)),
+  );
+const clusterOf = (id: string) => vault.graph.clusters[node(id)!.cluster]!.name;
+
+describe('buildVaultIndex', () => {
+  it('indexes markdown notes and skips dot folders', () => {
+    expect(vault.graph.meta.notes).toBe(6);
+    expect(node('n:.obsidian/ignored')).toBeUndefined();
+  });
+
+  it('derives titles, labels, dates and excerpts', () => {
+    const orion = node('n:wiki/orion')!;
+    expect(orion.title).toBe('Orion — Deep Sky Survey');
+    expect(orion.label).toBe('Orion');
+    expect(orion.date).toBe('2026-01-15');
+    expect(orion.excerpt).toMatch(/^Orion maps the sky/);
+    expect(node('n:notes/2026-02-01-deep-space-network')!.date).toBe('2026-02-01');
+    expect(node('n:wiki/meetings/2026-03-02/kickoff')!.date).toBe('2026-03-02');
+    expect(node('n:notes/loose')!.title).toBe('Loose');
+  });
+
+  it('resolves wikilinks by title, alias, path and markdown link', () => {
+    expect(hasLink('link', 'n:wiki/orion', 'n:wiki/lyra-engine')).toBe(true);
+    expect(hasLink('link', 'n:wiki/index', 'n:wiki/lyra-engine')).toBe(true);
+    expect(hasLink('link', 'n:wiki/index', 'n:wiki/meetings/2026-03-02/kickoff')).toBe(true);
+    expect(hasLink('link', 'n:wiki/lyra-engine', 'n:wiki/meetings/2026-03-02/kickoff')).toBe(true);
+  });
+
+  it('turns unresolved links into ghosts and ignores code', () => {
+    expect(node('g:not-written-yet')?.kind).toBe('ghost');
+    expect(hasLink('link', 'n:wiki/orion', 'g:not-written-yet')).toBe(true);
+    expect(node('g:inside-code')).toBeUndefined();
+    expect(node('g:inline-code')).toBeUndefined();
+    expect(node('t:notatag')).toBeUndefined();
+  });
+
+  it('creates section nodes as a tree under the note', () => {
+    const status = node('s:wiki/orion#0')!;
+    const risks = node('s:wiki/orion#1')!;
+    expect(status).toMatchObject({ kind: 'section', title: 'Status', parent: 'n:wiki/orion', level: 2 });
+    expect(risks).toMatchObject({ title: 'Risks', parent: 's:wiki/orion#0', level: 3 });
+    expect(vault.graph.nodes.some((n) => n.title === 'Not a heading')).toBe(false);
+    expect(hasLink('section', 's:wiki/orion#0', 's:wiki/orion#1')).toBe(true);
+  });
+
+  it('collects frontmatter and inline tags', () => {
+    for (const tag of ['space', 'telescope', 'astro']) {
+      expect(hasLink('tag', 'n:wiki/orion', `t:${tag}`)).toBe(true);
+    }
+  });
+
+  it('extracts named participants only', () => {
+    expect(node('p:ada-lovelace')?.kind).toBe('person');
+    expect(node('p:grace-hopper')?.title).toBe('Grace Hopper');
+    expect(vault.graph.nodes.filter((n) => n.kind === 'person')).toHaveLength(2);
+    expect(hasLink('person', 'n:wiki/meetings/2026-03-02/kickoff', 'p:ada-lovelace')).toBe(true);
+  });
+
+  it('finds unlinked mentions', () => {
+    expect(hasLink('mention', 'n:wiki/meetings/2026-03-02/kickoff', 'n:notes/2026-02-01-deep-space-network')).toBe(
+      true,
+    );
+  });
+
+  it('names clusters from index sections, then folders', () => {
+    expect(clusterOf('n:wiki/orion')).toBe('Projects');
+    expect(clusterOf('n:wiki/lyra-engine')).toBe('Projects');
+    expect(clusterOf('n:wiki/meetings/2026-03-02/kickoff')).toBe('Meetings');
+    expect(clusterOf('s:wiki/orion#1')).toBe('Projects');
+    expect(clusterOf('p:ada-lovelace')).toBe('Meetings');
+    expect(clusterOf('n:notes/loose')).toBe('Notes');
+    expect(clusterOf('n:wiki/index')).toBe('Wiki');
+  });
+
+  it('reads and searches note bodies', () => {
+    expect(vault.read('wiki/lyra-engine.md')).toMatch(/rendering core/);
+    expect(vault.read('../etc/passwd')).toBeUndefined();
+    expect(vault.search('ANTENNAS').map((h) => h.id).sort()).toEqual([
+      'n:notes/2026-02-01-deep-space-network',
+      'n:notes/loose',
+    ]);
+    expect(vault.search('a')).toEqual([]);
+  });
+});
