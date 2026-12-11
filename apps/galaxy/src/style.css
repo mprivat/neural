@@ -340,7 +340,7 @@ kbd {
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: rgba(9, 13, 26, 0.86);
+  background: rgba(9, 13, 26, 0.95);
   border-color: var(--line-strong);
   box-shadow:
     0 30px 90px rgba(0, 0, 0, 0.65),
