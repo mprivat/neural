@@ -111,8 +111,6 @@ export class Galaxy {
   private focus = new Set<number>();
   private tween: Tween | null = null;
   private growth: { start: number; duration: number } | null = null;
-  private viewShift = 0;
-  private viewShiftTarget = 0;
   private width = 1;
   private height = 1;
   private lastInteraction = -10;
@@ -402,11 +400,6 @@ export class Galaxy {
     const info = this.clusterInfo[c]!;
     const distance = Math.max(260, info.radius * 3.1);
     this.flyTo(this.approach(info.center, distance, 0.35), info.center.clone(), 2);
-  }
-
-  /** Keep the action clear of a panel covering `px` pixels on the left. */
-  setViewShift(px: number) {
-    this.viewShiftTarget = px;
   }
 
   screenOf(i: number, out: ScreenPoint): ScreenPoint {
@@ -729,19 +722,10 @@ export class Galaxy {
     this.renderer.setSize(width, height);
     this.composer.setSize(width, height);
     this.camera.aspect = width / height;
-    this.applyViewShift(true);
+    this.camera.updateProjectionMatrix();
     const dpr = this.renderer.getPixelRatio();
     this.uDpr.value = dpr;
     this.uScale.value = (height * dpr) / (2 * Math.tan(THREE.MathUtils.degToRad(FOV / 2)));
-  }
-
-  private applyViewShift(force = false) {
-    const delta = this.viewShiftTarget - this.viewShift;
-    if (!force && Math.abs(delta) < 0.25) return;
-    this.viewShift = Math.abs(delta) < 0.25 ? this.viewShiftTarget : this.viewShift + delta * 0.09;
-    if (Math.abs(this.viewShift) < 0.25) this.camera.clearViewOffset();
-    else this.camera.setViewOffset(this.width, this.height, -this.viewShift / 2, 0, this.width, this.height);
-    this.camera.updateProjectionMatrix();
   }
 
   private loop = () => {
@@ -820,7 +804,6 @@ export class Galaxy {
     }
     this.controls.autoRotate = !this.tween && time - this.lastInteraction > 2.5;
     this.controls.autoRotateSpeed = this.selected >= 0 ? 0.35 : 0.22;
-    this.applyViewShift();
     this.controls.update(dt);
     this.camera.updateMatrixWorld();
     this.sky.position.copy(this.camera.position);

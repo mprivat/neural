@@ -26,7 +26,10 @@
         </label>
         <ul id="results" hidden></ul>
       </div>
-      <article class="panel reader" id="reader" hidden>
+    </section>
+
+    <div id="modal" hidden>
+      <article class="panel reader" id="reader" role="dialog" aria-modal="true" tabindex="-1" aria-labelledby="r-title">
         <header>
           <div class="reader-top">
             <span class="chip" id="r-chip"></span>
@@ -42,7 +45,7 @@
           <div id="r-links"></div>
         </div>
       </article>
-    </section>
+    </div>
 
     <nav id="trail" hidden></nav>
 

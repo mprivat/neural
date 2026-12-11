@@ -6,8 +6,8 @@ import { Galaxy, type ScreenPoint } from './galaxy.ts';
 import { buildModel, kindName, type MNode, type Model } from './model.ts';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-/** Width of the open reader column plus its margin, which the camera steers clear of. */
-const READER_WIDTH = 434;
+/** Let the flight and the activation wave play before the note covers them. */
+const READER_DELAY = 950;
 const number = new Intl.NumberFormat();
 
 const slug = (s: string) =>
@@ -62,6 +62,7 @@ export class App {
   private searchAbort: AbortController | null = null;
   private noteAbort: AbortController | null = null;
   private tour: { timer: number; step: number } | null = null;
+  private readerTimer = 0;
 
   private labelPool: HTMLDivElement[] = [];
   private clusterLabels: HTMLDivElement[] = [];
@@ -236,7 +237,10 @@ export class App {
     });
 
     // Reader.
-    on($('r-close'), 'click', () => this.goHome());
+    on($('r-close'), 'click', () => this.dismissReader());
+    on($('modal'), 'pointerdown', (event) => {
+      if (event.target === event.currentTarget) this.dismissReader();
+    });
     on($('reader'), 'click', (event) => {
       const link = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
       if (!link) return;
@@ -271,11 +275,13 @@ export class App {
       const typing = event.target instanceof HTMLInputElement;
       if (event.key === 'Escape') {
         this.stopTour();
-        if (this.galaxy.selection >= 0) this.back();
+        if (this.readerOpen) this.dismissReader();
+        else if (this.galaxy.selection >= 0) this.back();
         else if (this.topic >= 0) this.toggleTopic(this.topic);
         else this.galaxy.home();
       } else if (!typing && event.key === '/') {
         event.preventDefault();
+        this.dismissReader();
         search.focus();
         search.select();
       } else if (!typing && event.key.toLowerCase() === 't' && !event.metaKey && !event.ctrlKey) {
@@ -296,15 +302,16 @@ export class App {
     else if (this.galaxy.selection >= 0) this.goHome();
   }
 
-  private select(i: number, record = true) {
+  /** Select a node: fly to it and, unless `read` is off, open it in the reader. */
+  private select(i: number, record = true, read = true) {
     const node = this.model.nodes[i];
     if (!node) return;
     this.setTopic(-1);
     if (record && this.trail.at(-1) !== i) this.trail.push(i);
     this.galaxy.select(i);
-    this.galaxy.setViewShift(READER_WIDTH);
     this.renderTrail();
-    this.openReader(node);
+    if (read) this.openReader(node);
+    else this.closeReader();
     const hash = `#${encodeURIComponent(node.data.id)}`;
     if (location.hash !== hash) history.replaceState(null, '', hash);
   }
@@ -312,7 +319,7 @@ export class App {
   private back() {
     this.trail.pop();
     const previous = this.trail.pop();
-    if (previous !== undefined) this.select(previous);
+    if (previous !== undefined) this.select(previous, true, false);
     else this.goHome();
   }
 
@@ -320,7 +327,6 @@ export class App {
     this.trail = [];
     this.renderTrail();
     this.closeReader();
-    this.galaxy.setViewShift(0);
     this.galaxy.deselect();
     this.galaxy.setHighlight(this.searchSet);
     if (location.hash) history.replaceState(null, '', location.pathname + location.search);
@@ -346,7 +352,6 @@ export class App {
       this.trail = [];
       this.renderTrail();
       this.closeReader();
-      this.galaxy.setViewShift(0);
       this.galaxy.deselect(false);
     }
     if (this.topic === c) {
@@ -391,9 +396,14 @@ export class App {
     const { nodes, adj } = this.model;
     const note = node.note >= 0 ? nodes[node.note]! : null;
     const shown = note ?? node;
-    document.body.classList.add('reading');
-    $('left').classList.add('reading');
-    $('reader').hidden = false;
+    const modal = $('modal');
+    window.clearTimeout(this.readerTimer);
+    if (modal.hidden) {
+      this.readerTimer = window.setTimeout(() => {
+        modal.hidden = false;
+        $('reader').focus({ preventScroll: true });
+      }, READER_DELAY);
+    }
     $('r-chip').replaceWith(Object.assign(this.chip(shown), { id: 'r-chip' }));
     $('r-title').textContent = shown.data.title;
 
@@ -451,11 +461,19 @@ export class App {
       });
   }
 
+  private get readerOpen(): boolean {
+    return !$('modal').hidden;
+  }
+
+  /** Hide the reader but keep the star selected, so its neighbourhood stays in view. */
+  private dismissReader() {
+    window.clearTimeout(this.readerTimer);
+    $('modal').hidden = true;
+  }
+
   private closeReader() {
     this.noteAbort?.abort();
-    document.body.classList.remove('reading');
-    $('left').classList.remove('reading');
-    $('reader').hidden = true;
+    this.dismissReader();
     const body = $('r-body');
     delete body.dataset.path;
     body.replaceChildren();
@@ -620,7 +638,7 @@ export class App {
     const visit = () => {
       if (!this.tour) return;
       this.trail = [];
-      this.select(stops[this.tour.step % stops.length]!);
+      this.select(stops[this.tour.step % stops.length]!, true, false);
       this.tour.step += 1;
     };
     this.tour = { step: 0, timer: window.setInterval(visit, 9000) };

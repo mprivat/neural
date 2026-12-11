@@ -51,10 +51,12 @@ pkill -f "vite"
 | Action | How |
 | --- | --- |
 | Orbit, zoom, pan | Drag, scroll, right-drag |
-| Open a note | Click a star, or a wikilink in the reader |
+| Open a note | Click a star, or a wikilink in the reader. It opens in a centered dialog |
+| Close the note, keep the star in focus | `Esc`, the close button, or click outside the dialog |
+| Reopen it | Click the star or its breadcrumb again |
 | Search titles and full text | `/` then type, arrows and Enter to pick |
 | Focus a topic | Click it in the Topics list, or its label in space |
-| Go back, then home | `Esc` |
+| Step back, then home | `Esc` |
 | Replay how the vault grew | Play button, or drag the timeline |
 | Guided tour of the biggest notes | `T` |
 

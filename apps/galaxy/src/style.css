@@ -9,7 +9,6 @@
   --radius: 14px;
   --gap: 14px;
   --col: 340px;
-  --reader: 420px;
   font-family: 'SF Pro Text', -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', sans-serif;
   font-size: 13px;
   line-height: 1.45;
@@ -141,26 +140,11 @@ kbd {
   position: fixed;
   top: var(--gap);
   left: var(--gap);
-  bottom: var(--gap);
-  width: var(--reader);
-  display: flex;
-  flex-direction: column;
-  gap: var(--gap);
-  pointer-events: none;
-}
-
-#left > * {
-  pointer-events: auto;
+  width: var(--col);
 }
 
 .brand {
-  width: var(--col);
   padding: 14px;
-  transition: width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-#left.reading .brand {
-  width: 100%;
 }
 
 .brand-row {
@@ -320,28 +304,52 @@ kbd {
 
 /* ------------------------------------------------------------- reader */
 
-.reader {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  animation: slide-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1);
+#modal {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(ellipse at center, rgba(2, 4, 12, 0.62), rgba(2, 4, 12, 0.34));
+  animation: fade-in 0.35s ease;
 }
 
-.reader[hidden] {
+#modal[hidden] {
   display: none;
 }
 
-@keyframes slide-in {
+.reader {
+  outline: none;
+  width: min(760px, 100%);
+  max-height: min(84vh, 880px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: rgba(9, 13, 26, 0.86);
+  border-color: var(--line-strong);
+  box-shadow:
+    0 30px 90px rgba(0, 0, 0, 0.65),
+    0 0 0 1px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+@keyframes fade-in {
   from {
     opacity: 0;
-    transform: translateX(-18px);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.975);
   }
 }
 
 .reader header {
-  padding: 14px 16px 12px;
+  padding: 18px 26px 16px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -375,7 +383,7 @@ kbd {
 
 .reader h1 {
   margin: 0 0 6px;
-  font-size: 19px;
+  font-size: 23px;
   font-weight: 650;
   line-height: 1.25;
   letter-spacing: -0.01em;
@@ -393,15 +401,16 @@ kbd {
 
 .scroll {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 4px 16px 18px;
+  padding: 6px 26px 26px;
   scrollbar-width: thin;
   scrollbar-color: rgba(150, 175, 255, 0.2) transparent;
 }
 
 .md {
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 14.5px;
+  line-height: 1.65;
   color: #cdd5ee;
   overflow-wrap: anywhere;
 }
@@ -613,15 +622,10 @@ kbd {
   background: var(--glass);
   backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
-  transition: left 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 #trail[hidden] {
   display: none;
-}
-
-body.reading #trail {
-  left: calc(50% + (var(--reader) - var(--col)) / 2);
 }
 
 #trail button {
@@ -647,8 +651,6 @@ body.reading #trail {
 #trail button.current {
   color: var(--text);
   font-weight: 600;
-  cursor: default;
-  background: none;
 }
 
 #trail .sep {
@@ -751,11 +753,6 @@ body.reading #trail {
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  transition: left 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-body.reading #dock {
-  left: calc(50% + (var(--reader) - var(--col)) / 2);
 }
 
 .timeline {
