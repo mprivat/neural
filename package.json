@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "npm run dev -w @neural/galaxy",
     "build": "npm run build -w @neural/galaxy",
-    "preview": "npm run preview -w @neural/galaxy",
+    "start": "node apps/galaxy/server.ts",
     "test": "vitest run",
     "typecheck": "npm run typecheck --workspaces",
     "check": "npm run typecheck && npm run test"

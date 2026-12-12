@@ -26,25 +26,47 @@ Or override it for one run with `NEURAL_VAULT=/path/to/vault`.
 npm run dev
 ```
 
-Then open http://127.0.0.1:4747. Edits to the vault show up live: stars keep their place and new ones join in.
+Then open http://127.0.0.1:4747. Edits to the vault show up live: stars keep their place and new ones join in. That holds for the production server too.
 
-To serve an optimized build instead:
+To serve an optimized build without the dev tooling:
 
 ```bash
 npm run build
 ```
 
 ```bash
-npm run preview
+npm start
 ```
+
+`npm start` binds to `127.0.0.1:4747`. Set `HOST=0.0.0.0` to serve the local network and `PORT` to change the port.
 
 ## Tear down
 
-Press `Ctrl+C` in the terminal running the server. If it was started in the background:
+Press `Ctrl+C` in the terminal running the server.
+
+## Run as a service
+
+On a Mac that should always serve Neural, install it as a service that starts at login and restarts if it stops:
 
 ```bash
-pkill -f "vite"
+scripts/service.sh install
 ```
+
+Other commands: `uninstall`, `restart`, `status` and `logs`. The service listens on port 4747 on all interfaces by default (`NEURAL_HOST` and `NEURAL_PORT` at install time change that), and logs to `~/Library/Logs/neural/neural.log`.
+
+It is a per-user LaunchAgent, because the vault lives in iCloud Drive, which only exists inside a login session. For it to come up after a reboot, the Mac needs automatic login turned on for that user.
+
+To deploy the current commit to another Mac over SSH and start or restart its service in one step:
+
+```bash
+scripts/deploy.sh ground.local
+```
+
+That Mac needs git, Node 22.18 or newer, and the vault at the same path (iCloud keeps it in sync if it is signed in to the same account).
+
+### Who can reach it
+
+The service has no login. Anyone on the same network can read every note in the vault through it, so only run it on a network you trust. It refuses requests that are not addressed to the machine itself (its name, `localhost`, a `.local` name or an IP address), which blocks websites from reaching it through a visitor's browser. To keep it to the machine itself, install with `NEURAL_HOST=127.0.0.1`.
 
 ## Using it
 
@@ -77,12 +99,13 @@ The address bar tracks the selected note, so a reload or a bookmark returns to i
 ## Layout
 
 ```
-apps/galaxy           Vite + three.js app (scene, shaders, panels)
-packages/vault-graph  Vault parser, graph builder and the dev-server API
+apps/galaxy           Vite + three.js app (scene, shaders, panels) and its production server
+packages/vault-graph  Vault parser, graph builder and the HTTP API
+scripts               Service install and deploy helpers
 neural.config.json    Where the vault lives
 ```
 
-The dev server exposes `/api/graph`, `/api/note?path=` and `/api/search?q=`, bound to localhost.
+The API is `/api/graph`, `/api/note?path=`, `/api/search?q=` and `/api/events`, a server-sent event stream that announces vault edits.
 
 ## Checks
 
@@ -90,4 +113,4 @@ The dev server exposes `/api/graph`, `/api/note?path=` and `/api/search?q=`, bou
 npm run check
 ```
 
-Runs strict type checking across the workspace and the parser's test suite.
+Runs strict type checking across the workspace and the parser, API and server test suites.

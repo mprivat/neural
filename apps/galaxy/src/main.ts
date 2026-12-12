@@ -32,6 +32,15 @@ async function reload() {
 
 boot().catch(fail);
 
-if (import.meta.hot) {
-  import.meta.hot.on('vault:changed', () => reload().catch(fail));
-}
+// The server announces vault edits, and says hello with an id that changes when it restarts.
+// A new id means a new build may be running, so the page reloads to pick it up.
+let serverId: string | null = null;
+const events = new EventSource('/api/events');
+events.addEventListener('changed', () => {
+  if (app) reload().catch(fail);
+});
+events.addEventListener('hello', (event) => {
+  const id = (event as MessageEvent<string>).data;
+  if (serverId !== null && serverId !== id) location.reload();
+  serverId = id;
+});
