@@ -28,8 +28,15 @@ PORT="${NEURAL_PORT:-4747}"
 
 [[ "$(uname)" == "Darwin" ]] || { echo "This script manages a macOS LaunchAgent and only runs on macOS." >&2; exit 1; }
 
+# Unloading is asynchronous, and loading again before it finishes fails, so wait for it.
 stop() {
   launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
+  for _ in $(seq 1 50); do
+    launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1 || return 0
+    sleep 0.2
+  done
+  echo "Timed out waiting for $LABEL to stop." >&2
+  return 1
 }
 
 case "${1:-}" in
