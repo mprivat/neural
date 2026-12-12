@@ -18,7 +18,14 @@ export function createVaultApi(vaultPath: string, warn: (message: string) => voi
   // Changes whenever this process restarts, so open pages can tell they are talking to a new build.
   const bootId = randomUUID();
   let cached: Promise<VaultIndex> | null = null;
-  const index = () => (cached ??= buildVaultIndex(vaultPath));
+  const index = () =>
+    (cached ??= buildVaultIndex(vaultPath).then((vault) => {
+      if (vault.unreadable.length > 0) {
+        const list = vault.unreadable.map((u) => `${u.path} (${u.reason})`).join(', ');
+        warn(`neural: left out ${vault.unreadable.length} unreadable note(s): ${list}`);
+      }
+      return vault;
+    }));
 
   const listeners = new Set<ServerResponse>();
   const emit = (event: string, data: string) => {

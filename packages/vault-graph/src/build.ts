@@ -310,12 +310,15 @@ const earliest = (dates: string[], fallback: string) => dates.reduce((a, b) => (
 export class VaultIndex {
   readonly root: string;
   readonly graph: VaultGraph;
+  /** Notes that exist but could not be read, with the reason. They are left out of the graph. */
+  readonly unreadable: { path: string; reason: string }[];
   private contents: Map<string, string>;
   private titles: Map<string, string>;
 
-  constructor(root: string, graph: VaultGraph, notes: ParsedNote[]) {
+  constructor(root: string, graph: VaultGraph, notes: ParsedNote[], unreadable: { path: string; reason: string }[] = []) {
     this.root = root;
     this.graph = graph;
+    this.unreadable = unreadable;
     this.contents = new Map(notes.map((n) => [n.path, n.raw]));
     this.titles = new Map(notes.map((n) => [n.path, n.id]));
   }
@@ -348,14 +351,24 @@ export class VaultIndex {
 export async function buildVaultIndex(root: string): Promise<VaultIndex> {
   const vaultName = basename(root);
   const paths = await walk(root);
-  const notes = await Promise.all(
+  // One unreadable file must not take the whole graph down. On iCloud Drive a note
+  // that has not been downloaded to this machine can refuse to be read.
+  const unreadable: { path: string; reason: string }[] = [];
+  const parsed = await Promise.all(
     paths.map(async (path) => {
       const full = join(root, path);
-      const [raw, info] = await Promise.all([readFile(full, 'utf8'), stat(full)]);
-      const created = info.birthtimeMs > 0 && info.birthtimeMs < info.mtimeMs ? info.birthtime : info.mtime;
-      return parseNote(path, raw, created);
+      try {
+        const [raw, info] = await Promise.all([readFile(full, 'utf8'), stat(full)]);
+        const created = info.birthtimeMs > 0 && info.birthtimeMs < info.mtimeMs ? info.birthtime : info.mtime;
+        return parseNote(path, raw, created);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        unreadable.push({ path, reason: code ?? (error instanceof Error ? error.message : String(error)) });
+        return null;
+      }
     }),
   );
+  const notes = parsed.filter((note): note is ParsedNote => note !== null);
 
   const resolver = new Resolver();
   for (const note of notes) resolver.add(note);
@@ -559,5 +572,5 @@ export async function buildVaultIndex(root: string): Promise<VaultIndex> {
       lastDate: dates.at(-1) ?? '',
     },
   };
-  return new VaultIndex(root, graph, notes);
+  return new VaultIndex(root, graph, notes, unreadable);
 }

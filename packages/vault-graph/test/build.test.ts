@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -138,6 +138,19 @@ describe('buildVaultIndex', () => {
     expect(clusterOf('p:ada-lovelace')).toBe('Meetings');
     expect(clusterOf('n:notes/loose')).toBe('Notes');
     expect(clusterOf('n:wiki/index')).toBe('Wiki');
+  });
+
+  it('leaves out a note it cannot read instead of failing', async () => {
+    const locked = join(root, 'notes/locked.md');
+    await writeFile(locked, '# Locked\n');
+    await chmod(locked, 0o000);
+    try {
+      const partial = await buildVaultIndex(root);
+      expect(partial.graph.meta.notes).toBe(6);
+      expect(partial.unreadable).toEqual([{ path: 'notes/locked.md', reason: 'EACCES' }]);
+    } finally {
+      await rm(locked, { force: true });
+    }
   });
 
   it('reads and searches note bodies', () => {

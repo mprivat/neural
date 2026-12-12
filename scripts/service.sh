@@ -69,8 +69,6 @@ case "${1:-}" in
   <true/>
   <key>ThrottleInterval</key>
   <integer>10</integer>
-  <key>ProcessType</key>
-  <string>Background</string>
   <key>StandardOutPath</key>
   <string>$LOG</string>
   <key>StandardErrorPath</key>
