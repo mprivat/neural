@@ -93,7 +93,7 @@ PLIST
     echo "Restarted $LABEL."
     ;;
   status)
-    if launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -E "^\s*(state|pid|last exit code) ="; then
+    if launchctl print "$DOMAIN/$LABEL" 2>/dev/null | grep -E "^[[:space:]](state|pid|last exit code) ="; then
       :
     else
       echo "$LABEL is not installed."
