@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { watch, type FSWatcher } from 'node:fs';
+import { existsSync, watch, type FSWatcher } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { buildVaultIndex, type VaultIndex } from './build.ts';
+import { join } from 'node:path';
+import { buildVaultIndex, type Unreadable, type VaultIndex } from './build.ts';
 
 export interface VaultApi {
   /** Connect-style handler for everything under `/api/`. Calls `next` for other paths. */
@@ -14,23 +16,82 @@ export interface VaultApi {
  * full-text search (`/api/search?q=`) and a server-sent event stream (`/api/events`)
  * that announces edits. The vault is only ever read.
  */
+const BRCTL = '/usr/bin/brctl';
+const FIRST_RECHECK_MS = 15_000;
+const MAX_RECHECK_MS = 5 * 60_000;
+
+/**
+ * Ask iCloud Drive to download items it is holding back. A background service gets
+ * EDEADLK instead of an automatic download when it touches one, so it has to ask.
+ * This changes nothing in the vault; it only brings the local copy up to date.
+ */
+function requestDownloads(vaultPath: string, items: Unreadable[]) {
+  if (process.platform !== 'darwin' || !existsSync(BRCTL)) return;
+  for (const item of items.filter((u) => u.reason === 'EDEADLK').slice(0, 200)) {
+    execFile(BRCTL, ['download', join(vaultPath, item.path)], { timeout: 30_000 }, () => {
+      /* Best effort: the next recheck shows whether it worked. */
+    });
+  }
+}
+
 export function createVaultApi(vaultPath: string, warn: (message: string) => void = console.warn): VaultApi {
   // Changes whenever this process restarts, so open pages can tell they are talking to a new build.
   const bootId = randomUUID();
   let cached: Promise<VaultIndex> | null = null;
-  const index = () =>
-    (cached ??= buildVaultIndex(vaultPath).then((vault) => {
-      if (vault.unreadable.length > 0) {
-        const list = vault.unreadable.map((u) => `${u.path} (${u.reason})`).join(', ');
-        warn(`neural: left out ${vault.unreadable.length} unreadable note(s): ${list}`);
-      }
-      return vault;
-    }));
+  let closed = false;
 
   const listeners = new Set<ServerResponse>();
   const emit = (event: string, data: string) => {
     for (const res of listeners) res.write(`event: ${event}\ndata: ${data}\n\n`);
   };
+
+  // Unreadable items: report each distinct set once, ask for them to be downloaded, and
+  // look again on a growing interval until they can be read, then tell open pages.
+  let reported = '';
+  let recheck: NodeJS.Timeout | null = null;
+  let recheckDelay = FIRST_RECHECK_MS;
+  const signature = (vault: VaultIndex) => vault.unreadable.map((u) => u.path).join('\n');
+
+  const review = (vault: VaultIndex) => {
+    const key = signature(vault);
+    if (key !== reported) {
+      if (key) {
+        const list = vault.unreadable.map((u) => `${u.path} (${u.kind}, ${u.reason})`).join(', ');
+        warn(`neural: left out ${vault.unreadable.length} unreadable item(s): ${list}`);
+      } else {
+        warn('neural: everything in the vault is readable again');
+      }
+      reported = key;
+      recheckDelay = FIRST_RECHECK_MS;
+    }
+    if (!key || closed) return;
+    requestDownloads(vaultPath, vault.unreadable);
+    if (recheck) clearTimeout(recheck);
+    recheck = setTimeout(() => {
+      recheck = null;
+      buildVaultIndex(vaultPath).then(
+        (fresh) => {
+          if (closed) return;
+          if (signature(fresh) === reported) {
+            recheckDelay = Math.min(recheckDelay * 2, MAX_RECHECK_MS);
+            review(fresh);
+            return;
+          }
+          cached = Promise.resolve(fresh);
+          review(fresh);
+          emit('changed', '{}');
+        },
+        (error: unknown) => warn(`neural: recheck failed (${error instanceof Error ? error.message : error})`),
+      );
+    }, recheckDelay);
+    recheck.unref();
+  };
+
+  const index = () =>
+    (cached ??= buildVaultIndex(vaultPath).then((vault) => {
+      review(vault);
+      return vault;
+    }));
   const heartbeat = setInterval(() => {
     for (const res of listeners) res.write(': keep-alive\n\n');
   }, 25_000);
@@ -94,6 +155,8 @@ export function createVaultApi(vaultPath: string, warn: (message: string) => voi
       void respond(url, req, res);
     },
     close() {
+      closed = true;
+      if (recheck) clearTimeout(recheck);
       clearInterval(heartbeat);
       if (timer) clearTimeout(timer);
       watcher?.close();

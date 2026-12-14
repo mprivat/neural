@@ -1,5 +1,7 @@
 import { readdir, readFile, stat } from 'node:fs/promises';
+import { constants } from 'node:os';
 import { basename, join, posix } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { GraphCluster, GraphLink, GraphNode, LinkKind, SearchHit, VaultGraph } from './types.ts';
 
 interface ParsedSection {
@@ -268,13 +270,52 @@ class Resolver {
   }
 }
 
-async function walk(root: string, dir = ''): Promise<string[]> {
+/** Something in the vault that exists but could not be read, and so is missing from the graph. */
+export interface Unreadable {
+  /** Vault-relative path. */
+  path: string;
+  kind: 'folder' | 'note';
+  /** Error name, e.g. EDEADLK for an iCloud item that is not downloaded to this machine. */
+  reason: string;
+}
+
+const ERRNO_NAMES = new Map(Object.entries(constants.errno).map(([name, value]) => [value, name]));
+
+function reasonOf(error: unknown): string {
+  const e = error as NodeJS.ErrnoException;
+  // Node has no name for some errors (macOS EDEADLK among them) and reports only the number.
+  if (typeof e?.errno === 'number') return ERRNO_NAMES.get(Math.abs(e.errno)) ?? e.code ?? `errno ${e.errno}`;
+  return e?.code ?? (error instanceof Error ? error.message : String(error));
+}
+
+/** Read errors on a synced folder are often momentary, so every read gets a second try. */
+async function twice<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch {
+    await sleep(150);
+    return read();
+  }
+}
+
+/**
+ * Every markdown file under the vault. A subfolder that cannot be listed is recorded
+ * and skipped, so one bad folder never hides the rest. Only the root itself must be readable.
+ */
+async function walk(root: string, unreadable: Unreadable[], dir = ''): Promise<string[]> {
   const out: string[] = [];
-  const entries = await readdir(join(root, dir), { withFileTypes: true });
+  let entries;
+  try {
+    entries = await twice(() => readdir(join(root, dir), { withFileTypes: true }));
+  } catch (error) {
+    if (!dir) throw error;
+    unreadable.push({ path: dir, kind: 'folder', reason: reasonOf(error) });
+    return out;
+  }
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
-    if (entry.isDirectory()) out.push(...(await walk(root, rel)));
+    if (entry.isDirectory()) out.push(...(await walk(root, unreadable, rel)));
     else if (/\.md$/i.test(entry.name)) out.push(rel);
   }
   return out;
@@ -310,12 +351,12 @@ const earliest = (dates: string[], fallback: string) => dates.reduce((a, b) => (
 export class VaultIndex {
   readonly root: string;
   readonly graph: VaultGraph;
-  /** Notes that exist but could not be read, with the reason. They are left out of the graph. */
-  readonly unreadable: { path: string; reason: string }[];
+  /** Folders and notes that exist but could not be read. They are left out of the graph. */
+  readonly unreadable: Unreadable[];
   private contents: Map<string, string>;
   private titles: Map<string, string>;
 
-  constructor(root: string, graph: VaultGraph, notes: ParsedNote[], unreadable: { path: string; reason: string }[] = []) {
+  constructor(root: string, graph: VaultGraph, notes: ParsedNote[], unreadable: Unreadable[] = []) {
     this.root = root;
     this.graph = graph;
     this.unreadable = unreadable;
@@ -350,20 +391,19 @@ export class VaultIndex {
 
 export async function buildVaultIndex(root: string): Promise<VaultIndex> {
   const vaultName = basename(root);
-  const paths = await walk(root);
-  // One unreadable file must not take the whole graph down. On iCloud Drive a note
-  // that has not been downloaded to this machine can refuse to be read.
-  const unreadable: { path: string; reason: string }[] = [];
+  // One unreadable folder or file must not take the whole graph down. On iCloud Drive
+  // an item that has not been downloaded to this machine can refuse to be read.
+  const unreadable: Unreadable[] = [];
+  const paths = await walk(root, unreadable);
   const parsed = await Promise.all(
     paths.map(async (path) => {
       const full = join(root, path);
       try {
-        const [raw, info] = await Promise.all([readFile(full, 'utf8'), stat(full)]);
+        const [raw, info] = await twice(() => Promise.all([readFile(full, 'utf8'), stat(full)]));
         const created = info.birthtimeMs > 0 && info.birthtimeMs < info.mtimeMs ? info.birthtime : info.mtime;
         return parseNote(path, raw, created);
       } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        unreadable.push({ path, reason: code ?? (error instanceof Error ? error.message : String(error)) });
+        unreadable.push({ path, kind: 'note', reason: reasonOf(error) });
         return null;
       }
     }),

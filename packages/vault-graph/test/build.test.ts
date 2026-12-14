@@ -147,10 +147,29 @@ describe('buildVaultIndex', () => {
     try {
       const partial = await buildVaultIndex(root);
       expect(partial.graph.meta.notes).toBe(6);
-      expect(partial.unreadable).toEqual([{ path: 'notes/locked.md', reason: 'EACCES' }]);
+      expect(partial.unreadable).toEqual([{ path: 'notes/locked.md', kind: 'note', reason: 'EACCES' }]);
     } finally {
       await rm(locked, { force: true });
     }
+  });
+
+  it('skips a folder it cannot list and still builds the rest', async () => {
+    const sealed = join(root, 'notes/sealed');
+    await mkdir(join(sealed, 'deeper'), { recursive: true });
+    await writeFile(join(sealed, 'hidden.md'), '# Hidden\n');
+    await chmod(sealed, 0o000);
+    try {
+      const partial = await buildVaultIndex(root);
+      expect(partial.graph.meta.notes).toBe(6);
+      expect(partial.unreadable).toEqual([{ path: 'notes/sealed', kind: 'folder', reason: 'EACCES' }]);
+    } finally {
+      await chmod(sealed, 0o700);
+      await rm(sealed, { recursive: true, force: true });
+    }
+  });
+
+  it('still fails when the vault itself cannot be read', async () => {
+    await expect(buildVaultIndex(join(root, 'no-such-vault'))).rejects.toThrow(/ENOENT/);
   });
 
   it('reads and searches note bodies', () => {

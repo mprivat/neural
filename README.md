@@ -64,6 +64,8 @@ scripts/deploy.sh ground.local
 
 That Mac needs git, Node 22.18 or newer, and the vault at the same path (iCloud keeps it in sync if it is signed in to the same account).
 
+iCloud does not always keep every file on disk. A folder or note it has not downloaded yet cannot be read by a background service, so the server leaves it out of the graph, logs it, asks iCloud to download it, and looks again on its own until it appears. To avoid the gap entirely, right-click the vault folder in Finder on that Mac and choose Keep Downloaded.
+
 ### Who can reach it
 
 The service has no login. Anyone on the same network can read every note in the vault through it, so only run it on a network you trust. It refuses requests that are not addressed to the machine itself (its name, `localhost`, a `.local` name or an IP address), which blocks websites from reaching it through a visitor's browser. To keep it to the machine itself, install with `NEURAL_HOST=127.0.0.1`.
