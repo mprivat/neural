@@ -20,6 +20,8 @@ Point the app at a vault in `neural.config.json` (`~` is expanded):
 
 Or override it for one run with `NEURAL_VAULT=/path/to/vault`.
 
+When the vault is a published `wiki/` folder, you can set `"linkedSources": true` next to `vaultPath` in `neural.config.json`. This lets anyone who can reach Neural read Markdown originals explicitly linked from indexed notes into the sibling `sources/` folder. The setting is enabled for MemoryVault. Omitting it or overriding the vault with `NEURAL_VAULT` disables archive access. Originals load on demand and stay out of search and the graph. Neural skips symlinks.
+
 ## Launch
 
 ```bash
@@ -75,7 +77,8 @@ The service has no login. Anyone on the same network can read every note in the 
 | Action | How |
 | --- | --- |
 | Orbit, zoom, pan | Drag, scroll, right-drag |
-| Open a note | Click a star, or a wikilink in the reader. It opens in a centered dialog |
+| Open a note | Click a star, a wikilink or a relative Markdown link. Direct `.md` URLs also open indexed notes in the reader |
+| Read a linked original | Click Archived original, then Back to note or `Esc` to return to the card |
 | Close the note, keep the star in focus | `Esc`, the close button, or click outside the dialog |
 | Reopen it | Click the star or its breadcrumb again |
 | Search titles and full text | `/` then type, arrows and Enter to pick |
@@ -107,7 +110,7 @@ scripts               Service install and deploy helpers
 neural.config.json    Where the vault lives
 ```
 
-The API is `/api/graph`, `/api/note?path=`, `/api/search?q=` and `/api/events`, a server-sent event stream that announces vault edits.
+The API includes `/api/graph`, `/api/note?path=`, `/api/search?q=` and `/api/events`, a server-sent event stream that announces vault edits. With linked originals enabled, `/api/source?path=` accepts an archive-relative path. Old `/sources/…md` URLs can also return linked originals as plain text. An indexed wiki page at the same URL takes precedence.
 
 ## Checks
 

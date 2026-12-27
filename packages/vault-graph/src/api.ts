@@ -1,12 +1,15 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, watch, type FSWatcher } from 'node:fs';
+import { constants, existsSync, watch, type FSWatcher } from 'node:fs';
+import { open, realpath } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { buildVaultIndex, type Unreadable, type VaultIndex } from './build.ts';
+import type { VaultConfig } from './config.ts';
+import { markdownLink } from './links.ts';
 
 export interface VaultApi {
-  /** Connect-style handler for everything under `/api/`. Calls `next` for other paths. */
+  /** Handle the vault API and direct Markdown links. Pass other paths to the app. */
   handle(req: IncomingMessage, res: ServerResponse, next: (error?: unknown) => void): void;
   close(): void;
 }
@@ -34,7 +37,27 @@ function requestDownloads(vaultPath: string, items: Unreadable[]) {
   }
 }
 
-export function createVaultApi(vaultPath: string, warn: (message: string) => void = console.warn): VaultApi {
+/** Only paths parsed from published links are candidates. Reject symlinks anywhere in the archive path. */
+async function readSource(vault: VaultIndex, path: string): Promise<string | undefined> {
+  if (!vault.sources.has(path)) return;
+  try {
+    const archive = join(dirname(await realpath(vault.root)), 'sources');
+    const file = join(archive, path);
+    if ((await realpath(file)) !== file) return;
+    const handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      if ((await handle.stat()).isFile()) return await handle.readFile('utf8');
+    } finally {
+      await handle.close();
+    }
+  } catch {
+    // An unavailable original must not disclose filesystem details or invalidate the wiki.
+    return;
+  }
+}
+
+export function createVaultApi(config: VaultConfig | string, warn: (message: string) => void = console.warn): VaultApi {
+  const { vaultPath, linkedSources = false } = typeof config === 'string' ? { vaultPath: config } : config;
   // Changes whenever this process restarts, so open pages can tell they are talking to a new build.
   const bootId = randomUUID();
   let cached: Promise<VaultIndex> | null = null;
@@ -120,6 +143,12 @@ export function createVaultApi(vaultPath: string, warn: (message: string) => voi
     res.end(typeof body === 'string' ? body : JSON.stringify(body));
   };
 
+  const serveSource = async (res: ServerResponse, vault: VaultIndex, path: string) => {
+    const text = await readSource(vault, path);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return text === undefined ? send(res, 404, { error: 'Source unavailable' }) : send(res, 200, text, 'text/plain');
+  };
+
   const respond = async (url: URL, req: IncomingMessage, res: ServerResponse) => {
     if (url.pathname === '/api/events') {
       res.writeHead(200, {
@@ -135,7 +164,25 @@ export function createVaultApi(vaultPath: string, warn: (message: string) => voi
     }
     try {
       const vault = await index();
-      if (url.pathname === '/api/graph') return send(res, 200, vault.graph);
+      // Old bookmarks and links from other apps should land in the same reader.
+      if (!url.pathname.startsWith('/api/')) {
+        const link = markdownLink('', url.pathname);
+        const id = link && vault.noteId(link.path);
+        // Legacy original URLs use /sources/. Published wiki pages take precedence.
+        if (!id && linkedSources && link?.path.startsWith('sources/')) {
+          return serveSource(res, vault, link.path.slice('sources/'.length));
+        }
+        if (!id) return send(res, 404, 'Unknown note', 'text/plain');
+        res.writeHead(302, { Location: '/#' + encodeURIComponent(id), 'Cache-Control': 'no-store' });
+        res.end();
+        return;
+      }
+      if (url.pathname === '/api/graph') {
+        return send(res, 200, linkedSources ? { ...vault.graph, linkedSources } : vault.graph);
+      }
+      if (url.pathname === '/api/source' && linkedSources && (req.method === 'GET' || req.method === 'HEAD')) {
+        return serveSource(res, vault, url.searchParams.get('path') ?? '');
+      }
       if (url.pathname === '/api/note') {
         const text = vault.read(url.searchParams.get('path') ?? '');
         return text === undefined ? send(res, 404, { error: 'Unknown note' }) : send(res, 200, text, 'text/markdown');
@@ -151,7 +198,8 @@ export function createVaultApi(vaultPath: string, warn: (message: string) => voi
   return {
     handle(req, res, next) {
       const url = new URL(req.url ?? '/', 'http://localhost');
-      if (!url.pathname.startsWith('/api/')) return next();
+      const direct = (req.method === 'GET' || req.method === 'HEAD') && /\.md$/i.test(url.pathname);
+      if (!direct && !url.pathname.startsWith('/api/')) return next();
       void respond(url, req, res);
     },
     close() {

@@ -49,6 +49,8 @@ export interface GraphMeta {
 }
 
 export interface VaultGraph {
+  /** Only present when explicitly linked archive files may be opened. */
+  linkedSources?: boolean;
   nodes: GraphNode[];
   links: GraphLink[];
   clusters: GraphCluster[];

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -31,8 +31,23 @@ beforeAll(async () => {
   await writeFile(join(root, 'dist/index.html'), '<!doctype html><title>shell</title>');
   await writeFile(join(root, 'dist/assets/app-abc123.js'), 'console.log(1)');
   await writeFile(join(root, 'secret.txt'), 'outside the build');
-  await writeFile(join(root, 'vault/one.md'), '# One\n');
-  server = createAppServer({ dist: join(root, 'dist'), vaultPath: join(root, 'vault'), allowedHosts: ['brain.example'] });
+  await mkdir(join(root, 'sources'));
+  await writeFile(join(root, 'sources/First draft.md'), '# Archive only\n[More](unlinked.md)');
+  await writeFile(join(root, 'sources/unlinked.md'), 'Unpublished');
+  await writeFile(join(root, 'outside.md'), 'Private');
+  await symlink(join(root, 'outside.md'), join(root, 'sources/alias.md'));
+  await symlink(root, join(root, 'sources/folder'));
+  await writeFile(join(root, 'vault/one.md'), [
+    '# One',
+    '[Original](<../sources/First draft.md>)',
+    '[Alias](../sources/alias.md)',
+    '[Folder](../sources/folder/outside.md)',
+    '[Elsewhere](../sources/../outside.md)',
+    '`[Code](../sources/unlinked.md)`',
+  ].join('\n'));
+  server = createAppServer({
+    dist: join(root, 'dist'), vaultPath: join(root, 'vault'), linkedSources: true, allowedHosts: ['brain.example'],
+  });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   port = (server.address() as AddressInfo).port;
 });
@@ -87,6 +102,23 @@ describe('createAppServer', () => {
     const res = await get('/api/graph');
     expect(res.status).toBe(200);
     expect(JSON.parse(res.body).meta.notes).toBe(1);
+  });
+
+  it('serves only explicitly linked originals, outside graph and search', async () => {
+    const source = await get('/api/source?path=First%20draft.md');
+    expect(source.status).toBe(200);
+    expect(source.headers['content-type']).toMatch(/^text\/plain/);
+    expect(source.headers['cache-control']).toBe('no-store');
+    expect(source.body).toContain('Archive only');
+    expect((await get('/api/search?q=Archive%20only')).body).toBe('[]');
+    expect((await get('/api/note?path=../sources/First%20draft.md')).status).toBe(404);
+    expect((await get('/sources/First%20draft.md')).body).toBe(source.body);
+    expect((await get('/sources/unlinked.md')).status).toBe(404);
+    for (const path of ['unlinked.md', 'alias.md', 'folder/outside.md', '../outside.md', 'missing.md']) {
+      const res = await get('/api/source?path=' + encodeURIComponent(path));
+      expect(res.status, path).toBe(404);
+      expect(res.body).not.toContain(root);
+    }
   });
 
   it('refuses requests addressed to another host', async () => {

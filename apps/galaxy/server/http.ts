@@ -3,12 +3,11 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { isIP } from 'node:net';
 import { hostname } from 'node:os';
 import { extname, join, normalize, sep } from 'node:path';
-import { createVaultApi } from '@neural/vault-graph';
+import { createVaultApi, type VaultConfig } from '@neural/vault-graph';
 
-export interface AppServerOptions {
+export interface AppServerOptions extends VaultConfig {
   /** Folder holding the built app (index.html and assets/). */
   dist: string;
-  vaultPath: string;
   /** Host names to answer to, beyond this machine's own name, localhost, *.local and IP addresses. */
   allowedHosts?: string[];
 }
@@ -48,9 +47,9 @@ export function isAllowedHost(header: string | undefined, extra: readonly string
 }
 
 /** The built app plus the vault API on one HTTP server, with no dev tooling. */
-export function createAppServer({ dist, vaultPath, allowedHosts = [] }: AppServerOptions): Server {
+export function createAppServer({ dist, allowedHosts = [], ...config }: AppServerOptions): Server {
   const extra = allowedHosts.map((h) => h.trim().toLowerCase()).filter(Boolean);
-  const api = createVaultApi(vaultPath);
+  const api = createVaultApi(config);
 
   const serveStatic = (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {

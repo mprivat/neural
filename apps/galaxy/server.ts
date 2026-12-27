@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveVaultPath } from '@neural/vault-graph';
+import { resolveVaultConfig } from '@neural/vault-graph';
 import { createAppServer } from './server/http.ts';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -22,7 +22,8 @@ if (!existsSync(join(dist, 'index.html'))) {
   console.error(`neural: no build found in ${dist}. Run "npm run build" first.`);
   process.exit(1);
 }
-const vaultPath = resolveVaultPath(join(here, '..', '..'));
+const config = resolveVaultConfig(join(here, '..', '..'));
+const { vaultPath } = config;
 if (!existsSync(vaultPath)) {
   console.error(`neural: vault not found at ${vaultPath}. Check neural.config.json or NEURAL_VAULT.`);
   process.exit(1);
@@ -30,7 +31,7 @@ if (!existsSync(vaultPath)) {
 
 const server = createAppServer({
   dist,
-  vaultPath,
+  ...config,
   allowedHosts: (process.env.NEURAL_ALLOWED_HOSTS ?? '').split(','),
 });
 server.on('error', (error) => {

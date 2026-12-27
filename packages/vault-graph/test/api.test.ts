@@ -6,16 +6,20 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createVaultApi, type VaultApi, type VaultGraph } from '../src/index.ts';
 
+let dir: string;
 let root: string;
 let api: VaultApi;
 let server: Server;
 let base: string;
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), 'neural-api-'));
-  await mkdir(join(root, 'wiki'));
+  dir = await mkdtemp(join(tmpdir(), 'neural-api-'));
+  root = join(dir, 'vault');
+  await mkdir(join(root, 'wiki'), { recursive: true });
+  await mkdir(join(dir, 'sources'));
+  await writeFile(join(dir, 'sources/original.md'), 'Private');
   await writeFile(join(root, 'wiki/alpha.md'), '# Alpha\n\nLinks to [[Beta]] about lighthouses.\n');
-  await writeFile(join(root, 'wiki/beta.md'), '# Beta\n\n## Part\nBody\n');
+  await writeFile(join(root, 'wiki/beta.md'), '# Beta\n\n## Part\nBody\n[Original](../../sources/original.md)\n');
   api = createVaultApi(root, () => {});
   server = createServer((req, res) => api.handle(req, res, () => res.writeHead(404).end('fallthrough')));
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -26,7 +30,7 @@ afterAll(async () => {
   api.close();
   server.closeAllConnections();
   await new Promise((resolve) => server.close(resolve));
-  await rm(root, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true });
 });
 
 describe('createVaultApi', () => {
@@ -41,6 +45,18 @@ describe('createVaultApi', () => {
     expect(note.headers.get('content-type')).toMatch(/text\/markdown/);
     expect(await note.text()).toMatch(/^# Beta/);
     expect((await fetch(`${base}/api/note?path=${encodeURIComponent('wiki/missing.md')}`)).status).toBe(404);
+    expect((await fetch(`${base}/api/source?path=original.md`)).status).toBe(404);
+  });
+
+  it('opens direct Markdown URLs in the reader only for indexed notes', async () => {
+    const direct = (path: string) => fetch(base + path, { redirect: 'manual' });
+    const note = await direct('/wiki/beta.md');
+    expect(note.status).toBe(302);
+    expect(note.headers.get('location')).toBe('/#n%3Awiki%2Fbeta');
+    expect(note.headers.get('cache-control')).toBe('no-store');
+    expect((await direct('/missing/beta.md')).status).toBe(404);
+    expect((await direct('/sources/original.md')).status).toBe(404);
+    expect((await direct('/%2e%2e%2Foutside.md')).status).toBe(404);
   });
 
   it('searches note bodies', async () => {

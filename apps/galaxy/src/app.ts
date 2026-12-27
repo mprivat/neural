@@ -1,7 +1,8 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import type { VaultGraph } from '@neural/vault-graph';
-import { fetchNote, searchVault } from './api.ts';
+import { markdownLink, pathKey, sourcePath } from '@neural/vault-graph/links';
+import { fetchNote, fetchSource, searchVault, sourceUrl } from './api.ts';
 import { Galaxy, type ScreenPoint } from './galaxy.ts';
 import { buildModel, kindName, type MNode, type Model } from './model.ts';
 
@@ -52,6 +53,7 @@ export class App {
   private galaxy: Galaxy;
   private abort = new AbortController();
   private resolve = new Map<string, number>();
+  private notePaths = new Map<string, number>();
   private clusterBirth: number[];
 
   private trail: number[] = [];
@@ -61,6 +63,7 @@ export class App {
   private searchSet: Set<number> | null = null;
   private searchAbort: AbortController | null = null;
   private noteAbort: AbortController | null = null;
+  private sourceAbort: AbortController | null = null;
   private tour: { timer: number; step: number } | null = null;
   private readerTimer = 0;
 
@@ -88,6 +91,7 @@ export class App {
 
     for (const node of nodes) {
       if (node.data.kind !== 'note') continue;
+      this.notePaths.set(pathKey(node.data.path!), node.i);
       const base = node.data.path!.replace(/\.md$/i, '');
       for (const key of [base.toLowerCase(), slug(base.split('/').pop()!), slug(node.data.title), slug(node.data.label)]) {
         if (key && !this.resolve.has(key)) this.resolve.set(key, node.i);
@@ -103,11 +107,16 @@ export class App {
 
   /** First load: ignite the vault, then reveal the interface. */
   intro() {
+    // A bookmark should open the requested card immediately, without replaying the timeline.
+    this.selectFromHash();
+    if (this.galaxy.selection >= 0) {
+      this.animateStats(1);
+      return;
+    }
     document.body.classList.add('intro');
     this.galaxy.intro();
     this.animateStats(4500);
     window.setTimeout(() => document.body.classList.remove('intro'), 2600);
-    window.setTimeout(() => this.selectFromHash(), 6800);
   }
 
   positions() {
@@ -239,14 +248,17 @@ export class App {
 
     // Reader.
     on($('r-close'), 'click', () => this.dismissReader());
+    on($('source-back'), 'click', () => this.closeSource());
     on($('modal'), 'pointerdown', (event) => {
       if (event.target === event.currentTarget) this.dismissReader();
     });
     on($('reader'), 'click', (event) => {
-      const link = (event.target as HTMLElement).closest<HTMLElement>('[data-node]');
+      const link = (event.target as HTMLElement).closest<HTMLElement>('[data-node], a[data-source]');
       if (!link) return;
+      if (link instanceof HTMLAnchorElement && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return;
       event.preventDefault();
-      this.select(Number(link.dataset.node));
+      if (link.dataset.source) void this.openSource(link.dataset.source);
+      else this.select(Number(link.dataset.node));
     });
     on($('trail'), 'click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLElement>('button');
@@ -276,7 +288,8 @@ export class App {
       const typing = event.target instanceof HTMLInputElement;
       if (event.key === 'Escape') {
         this.stopTour();
-        if (this.readerOpen) this.dismissReader();
+        if (!$('source-body').hidden) this.closeSource();
+        else if (this.readerOpen) this.dismissReader();
         else if (this.galaxy.selection >= 0) this.back();
         else if (this.topic >= 0) this.toggleTopic(this.topic);
         else this.galaxy.home();
@@ -335,7 +348,12 @@ export class App {
   }
 
   private selectFromHash() {
-    const id = decodeURIComponent(location.hash.slice(1));
+    let id: string;
+    try {
+      id = decodeURIComponent(location.hash.slice(1));
+    } catch {
+      return;
+    }
     const i = this.model.byId.get(id);
     if (i !== undefined && i !== this.galaxy.selection) this.select(i);
   }
@@ -395,6 +413,7 @@ export class App {
   }
 
   private openReader(node: MNode) {
+    this.closeSource();
     const { nodes, adj } = this.model;
     const note = node.note >= 0 ? nodes[node.note]! : null;
     const shown = note ?? node;
@@ -436,24 +455,26 @@ export class App {
     const scroll = $('r-scroll');
     this.noteAbort?.abort();
     if (!note) {
+      delete body.dataset.path;
       body.replaceChildren(el('p', undefined, node.data.excerpt ?? ''));
       scroll.scrollTop = 0;
       return;
     }
-    const sameNote = body.dataset.path === note.data.path;
     const heading = node.data.kind === 'section' ? node.data.title : null;
-    if (sameNote) {
+    if (body.dataset.path === note.data.path) {
       this.scrollToHeading(heading);
       return;
     }
-    body.dataset.path = note.data.path;
+    delete body.dataset.path;
     body.replaceChildren(el('p', undefined, 'Loading…'));
     scroll.scrollTop = 0;
     const controller = new AbortController();
     this.noteAbort = controller;
     fetchNote(note.data.path!, controller.signal)
       .then((markdown) => {
-        body.innerHTML = this.renderMarkdown(markdown, note.data.title);
+        if (controller.signal.aborted) return;
+        body.innerHTML = this.renderMarkdown(markdown, note.data.title, note.data.path!);
+        body.dataset.path = note.data.path;
         this.scrollToHeading(heading);
       })
       .catch((error: unknown) => {
@@ -463,12 +484,43 @@ export class App {
       });
   }
 
+  private async openSource(path: string) {
+    this.sourceAbort?.abort();
+    const controller = new AbortController();
+    this.sourceAbort = controller;
+    const body = $('source-body');
+    $('r-scroll').hidden = $('r-meta').hidden = true;
+    body.hidden = $('source-nav').hidden = false;
+    body.replaceChildren(el('p', undefined, 'Loading original…'));
+    body.scrollTop = 0;
+    $('source-back').focus({ preventScroll: true });
+    try {
+      const markdown = await fetchSource(path, controller.signal);
+      if (controller.signal.aborted) return;
+      body.innerHTML = this.renderMarkdown(markdown, $('r-title').textContent ?? '', '../sources/' + path);
+    } catch {
+      if (!controller.signal.aborted) {
+        body.replaceChildren(el('p', 'note-error', 'This original is unavailable. The published note is still accessible.'));
+      }
+    }
+  }
+
+  private closeSource() {
+    if ($('source-body').hidden) return;
+    this.sourceAbort?.abort();
+    $('source-body').hidden = $('source-nav').hidden = true;
+    $('source-body').replaceChildren();
+    $('r-scroll').hidden = $('r-meta').hidden = false;
+    $('reader').focus({ preventScroll: true });
+  }
+
   private get readerOpen(): boolean {
     return !$('modal').hidden;
   }
 
   /** Hide the reader but keep the star selected, so its neighbourhood stays in view. */
   private dismissReader() {
+    this.closeSource();
     window.clearTimeout(this.readerTimer);
     $('modal').hidden = true;
   }
@@ -498,7 +550,7 @@ export class App {
     heading.classList.add('flash');
   }
 
-  private renderMarkdown(raw: string, title: string): string {
+  private renderMarkdown(raw: string, title: string, from: string): string {
     let text = raw;
     if (text.startsWith('---')) {
       const end = text.indexOf('\n---', 3);
@@ -525,14 +577,48 @@ export class App {
       )
       .join('');
     const html = marked.parse(text, { async: false, gfm: true });
-    const clean = DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
+    const original = from.startsWith('../');
+    const clean = DOMPurify.sanitize(html, {
+      FORBID_TAGS: original ? ['img', 'video', 'audio', 'style'] : [],
+      FORBID_ATTR: original ? ['style', 'data-source'] : [],
+    });
     const template = document.createElement('template');
     template.innerHTML = clean;
     const h1 = template.content.querySelector('h1');
     if (h1 && h1 === template.content.firstElementChild && (h1.textContent ?? '').trim() === title) h1.remove();
-    for (const a of template.content.querySelectorAll<HTMLAnchorElement>('a[href]:not(.wikilink)')) {
-      a.target = '_blank';
-      a.rel = 'noreferrer noopener';
+    for (const a of template.content.querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      if (a.matches('.wikilink[data-node]')) {
+        const target = this.model.nodes[Number(a.dataset.node)];
+        if (target) a.setAttribute('href', '#' + encodeURIComponent(target.data.id));
+        continue;
+      }
+      const link = markdownLink(from, a.getAttribute('href')!);
+      if (!link) {
+        a.target = '_blank';
+        a.rel = 'noreferrer noopener';
+        continue;
+      }
+      const note = this.notePaths.get(pathKey(link.path));
+      if (note !== undefined) {
+        const section = link.fragment && this.model.nodes.find((n) =>
+          n.note === note && n.data.kind === 'section' && slug(n.data.title) === slug(link.fragment),
+        );
+        const node = section || this.model.nodes[note]!;
+        a.className = 'wikilink';
+        a.style.setProperty('--c', this.model.clusters[node.data.cluster]!.css);
+        a.dataset.node = String(node.i);
+        a.setAttribute('href', '#' + encodeURIComponent(node.data.id));
+        continue;
+      }
+      const source = sourcePath(link.path);
+      if (!original && source && this.model.graph.linkedSources) {
+        a.dataset.source = source;
+        a.setAttribute('href', sourceUrl(source));
+        continue;
+      }
+      const missing = el('span', 'ghost-link', a.textContent ?? link.path);
+      missing.title = link.path.startsWith('../') ? 'Outside the published wiki' : 'Note unavailable in this wiki';
+      a.replaceWith(missing);
     }
     return template.innerHTML;
   }

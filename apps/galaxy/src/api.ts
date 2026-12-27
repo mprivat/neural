@@ -14,5 +14,10 @@ export const fetchGraph = async (): Promise<VaultGraph> => (await get('/api/grap
 export const fetchNote = async (path: string, signal?: AbortSignal): Promise<string> =>
   (await get(`/api/note?path=${encodeURIComponent(path)}`, signal)).text();
 
+export const sourceUrl = (path: string) => `/api/source?path=${encodeURIComponent(path)}`;
+
+export const fetchSource = async (path: string, signal: AbortSignal): Promise<string> =>
+  (await get(sourceUrl(path), signal)).text();
+
 export const searchVault = async (query: string, signal?: AbortSignal): Promise<SearchHit[]> =>
   (await get(`/api/search?q=${encodeURIComponent(query)}`, signal)).json();

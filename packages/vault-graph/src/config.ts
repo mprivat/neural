@@ -10,11 +10,16 @@ function expandHome(p: string): string {
 /**
  * Where the vault lives: NEURAL_VAULT wins, then neural.config.json at the repo root.
  */
-export function resolveVaultPath(repoRoot: string): string {
+export interface VaultConfig {
+  vaultPath: string;
+  linkedSources?: boolean;
+}
+
+export function resolveVaultConfig(repoRoot: string): VaultConfig {
   const fromEnv = process.env.NEURAL_VAULT;
-  if (fromEnv) return resolve(expandHome(fromEnv));
+  if (fromEnv) return { vaultPath: resolve(expandHome(fromEnv)) };
   const configFile = join(repoRoot, 'neural.config.json');
-  let config: { vaultPath?: unknown };
+  let config: { vaultPath?: unknown; linkedSources?: unknown };
   try {
     config = JSON.parse(readFileSync(configFile, 'utf8'));
   } catch (error) {
@@ -24,5 +29,12 @@ export function resolveVaultPath(repoRoot: string): string {
     throw new Error(`${configFile} needs a "vaultPath" string.`);
   }
   const expanded = expandHome(config.vaultPath);
-  return isAbsolute(expanded) ? expanded : resolve(repoRoot, expanded);
+  return {
+    vaultPath: isAbsolute(expanded) ? expanded : resolve(repoRoot, expanded),
+    linkedSources: config.linkedSources === true,
+  };
+}
+
+export function resolveVaultPath(repoRoot: string): string {
+  return resolveVaultConfig(repoRoot).vaultPath;
 }

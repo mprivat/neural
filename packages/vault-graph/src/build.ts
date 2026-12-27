@@ -2,6 +2,8 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import { constants } from 'node:os';
 import { basename, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { marked } from 'marked';
+import { markdownLink, pathKey, sourcePath } from './links.ts';
 import type { GraphCluster, GraphLink, GraphNode, LinkKind, SearchHit, VaultGraph } from './types.ts';
 
 interface ParsedSection {
@@ -14,6 +16,8 @@ interface ParsedSection {
 
 interface ParsedLink {
   target: string;
+  /** Markdown paths are exact. Only wikilinks may fall back to a name or title. */
+  exact?: boolean;
   /** The H2 the link sits under, used to read topics out of index notes. */
   heading: string | null;
 }
@@ -34,13 +38,13 @@ interface ParsedNote {
   excerpt: string;
   sections: ParsedSection[];
   links: ParsedLink[];
+  sources: string[];
   people: string[];
   tags: string[];
 }
 
 const DAY = /(\d{4}-\d{2}-\d{2})/;
 const WIKILINK = /!?\[\[([^\]\[|#]+)?(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]/g;
-const MD_LINK = /\[[^\]]*\]\(([^)\s]+?\.md)(?:#[^)]*)?\)/g;
 const INLINE_TAG = /(?:^|[\s(])#([A-Za-z][\w/-]*)/g;
 const PEOPLE_LINE = /^\s*(?:[-*]\s+)?\*{0,2}(?:Participants|Attendees)\*{0,2}\s*:\s*\*{0,2}\s*(.+)$/i;
 const PERSON_NAME = /^[A-Z][a-z'’-]+(?: [A-Z][a-zA-Z'’-]+){1,2}$/;
@@ -149,6 +153,7 @@ function parseNote(path: string, raw: string, fileDate: Date): ParsedNote {
   let currentSection = -1;
   const sections: ParsedSection[] = [];
   const links: ParsedLink[] = [];
+  const sources: string[] = [];
   const people = new Set<string>();
   const tags = new Set<string>();
   const plainLines: string[] = [];
@@ -190,12 +195,6 @@ function parseNote(path: string, raw: string, fileDate: Date): ParsedNote {
     for (const m of code.matchAll(WIKILINK)) {
       if (m[1]) links.push({ target: m[1], heading: currentH2 });
     }
-    for (const m of code.matchAll(MD_LINK)) {
-      const href = m[1]!;
-      if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) {
-        links.push({ target: posix.join(posix.dirname(path), decodeURI(href)), heading: currentH2 });
-      }
-    }
     const peopleLine = PEOPLE_LINE.exec(line);
     if (peopleLine) for (const p of parsePeople(peopleLine[1]!)) people.add(p);
     if (!heading) for (const m of code.matchAll(INLINE_TAG)) tags.add(m[1]!.toLowerCase());
@@ -210,6 +209,21 @@ function parseNote(path: string, raw: string, fileDate: Date): ParsedNote {
       if (li) firstListItem = cleanInline(li[1]!);
     }
   }
+
+  // Use the reader's Markdown parser for angle-bracket destinations, spaces and references.
+  let heading: string | null = null;
+  marked.walkTokens(marked.lexer(body), (token) => {
+    if (token.type === 'heading' && token.depth <= 2) heading = token.depth === 2 ? cleanInline(token.text) : null;
+    if (token.type !== 'link') return;
+    const link = markdownLink(path, token.href);
+    if (!link || link.path === path) return;
+    if (link.path.startsWith('../')) {
+      const source = sourcePath(link.path);
+      if (source) sources.push(source);
+      return;
+    }
+    links.push({ target: link.path, exact: true, heading });
+  });
 
   const fmTags = fm.tags;
   for (const t of Array.isArray(fmTags) ? fmTags : typeof fmTags === 'string' ? fmTags.split(/[\s,]+/) : []) {
@@ -237,6 +251,7 @@ function parseNote(path: string, raw: string, fileDate: Date): ParsedNote {
     excerpt: text.length > 260 ? `${text.slice(0, 258).trimEnd()}…` : text,
     sections,
     links,
+    sources,
     people: [...people],
     tags: [...tags],
   };
@@ -249,17 +264,22 @@ class Resolver {
 
   add(note: ParsedNote) {
     const base = basename(note.key);
-    this.exact.set(note.key.toLowerCase(), note);
+    this.exact.set(pathKey(note.key), note);
     if (!this.byBase.has(base.toLowerCase())) this.byBase.set(base.toLowerCase(), note);
     for (const s of [slug(base), slug(note.title), slug(note.label)]) {
       if (s && !this.bySlug.has(s)) this.bySlug.set(s, note);
     }
   }
 
+  resolveLink(link: ParsedLink, fromDir: string): ParsedNote | undefined {
+    if (link.exact) return this.exact.get(pathKey(link.target.replace(/\.md$/i, '')));
+    return this.resolve(link.target, fromDir);
+  }
+
   resolve(target: string, fromDir: string): ParsedNote | undefined {
     const t = target.trim().replace(/\\/g, '/').replace(/\.md$/i, '').replace(/^\/+/, '');
     if (!t) return undefined;
-    const lower = t.toLowerCase();
+    const lower = pathKey(t);
     const direct = this.exact.get(lower) ?? this.exact.get(posix.normalize(posix.join(fromDir, lower)));
     if (direct) return direct;
     if (lower.includes('/')) {
@@ -316,7 +336,7 @@ async function walk(root: string, unreadable: Unreadable[], dir = ''): Promise<s
     if (entry.name.startsWith('.') || entry.name === 'node_modules') continue;
     const rel = dir ? `${dir}/${entry.name}` : entry.name;
     if (entry.isDirectory()) out.push(...(await walk(root, unreadable, rel)));
-    else if (/\.md$/i.test(entry.name)) out.push(rel);
+    else if (entry.isFile() && /\.md$/i.test(entry.name)) out.push(rel);
   }
   return out;
 }
@@ -354,14 +374,20 @@ export class VaultIndex {
   /** Folders and notes that exist but could not be read. They are left out of the graph. */
   readonly unreadable: Unreadable[];
   private contents: Map<string, string>;
-  private titles: Map<string, string>;
+  private idsByPath: Map<string, string>;
+  readonly sources: ReadonlySet<string>;
 
   constructor(root: string, graph: VaultGraph, notes: ParsedNote[], unreadable: Unreadable[] = []) {
     this.root = root;
     this.graph = graph;
     this.unreadable = unreadable;
     this.contents = new Map(notes.map((n) => [n.path, n.raw]));
-    this.titles = new Map(notes.map((n) => [n.path, n.id]));
+    this.idsByPath = new Map(notes.map((n) => [pathKey(n.path), n.id]));
+    this.sources = new Set(notes.flatMap((n) => n.sources));
+  }
+
+  noteId(path: string): string | undefined {
+    return this.idsByPath.get(pathKey(path));
   }
 
   /** Raw markdown of a note, by vault-relative path. Only indexed notes are readable. */
@@ -382,7 +408,7 @@ export class VaultIndex {
         .slice(start, at + q.length + 90)
         .replace(/\s+/g, ' ')
         .trim();
-      hits.push({ id: this.titles.get(path)!, snippet: `${start > 0 ? '…' : ''}${snippet}…` });
+      hits.push({ id: this.noteId(path)!, snippet: `${start > 0 ? '…' : ''}${snippet}…` });
       if (hits.length >= limit) break;
     }
     return hits;
@@ -434,7 +460,7 @@ export async function buildVaultIndex(root: string): Promise<VaultIndex> {
     const fromDir = posix.dirname(note.path);
     for (const link of note.links) {
       if (/\.[a-z0-9]{2,5}$/i.test(link.target) && !/\.md$/i.test(link.target)) continue;
-      const target = resolver.resolve(link.target, fromDir === '.' ? '' : fromDir);
+      const target = resolver.resolveLink(link, fromDir);
       if (target) {
         addLink(note.id, target.id, 'link');
         continue;
@@ -454,7 +480,7 @@ export async function buildVaultIndex(root: string): Promise<VaultIndex> {
     const fromDir = posix.dirname(index.path);
     for (const link of index.links) {
       if (!link.heading || /^(overview|contents|toc)$/i.test(link.heading)) continue;
-      const target = resolver.resolve(link.target, fromDir === '.' ? '' : fromDir);
+      const target = resolver.resolveLink(link, fromDir);
       if (target && target !== index && !topicOf.has(target.id)) topicOf.set(target.id, link.heading);
     }
   }

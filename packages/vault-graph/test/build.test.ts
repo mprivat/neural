@@ -99,6 +99,36 @@ describe('buildVaultIndex', () => {
     expect(hasLink('link', 'n:wiki/lyra-engine', 'n:wiki/meetings/2026-03-02/kickoff')).toBe(true);
   });
 
+  it('resolves meeting card links relative to the card without falling back to a different file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'neural-cards-'));
+    try {
+      await mkdir(join(dir, 'events/2026-11-01'), { recursive: true });
+      await mkdir(join(dir, 'topics'));
+      await writeFile(join(dir, 'topics/Launch Plan.md'), '# Launch Plan\n## Next steps\n');
+      await writeFile(join(dir, 'Launch Plan.md'), '# Other plan\n');
+      await writeFile(join(dir, 'other.md'), '# Other\n');
+      await writeFile(join(dir, 'events/2026-11-01/card.md'), [
+        '# Meeting: Planning',
+        '[Plan](<../../topics/Launch Plan.md#Next steps>)',
+        '[Encoded](../../topics/Launch%20Plan.md)',
+        '[Original](<../../../sources/2026-11-01/other.md>)',
+        '[Wrong path](../../missing/other.md)',
+        '[Web](https://example.org/other.md)',
+        '[Malformed](<../../topics/100%ZZ.md>)',
+        '`[Example](../../other.md)`',
+      ].join('\n'));
+      const { graph, unreadable } = await buildVaultIndex(dir);
+      expect(unreadable).toEqual([]);
+      const linked = graph.links.filter((l) => l.kind === 'link' && !l.target.startsWith('g:') && !l.source.startsWith('g:'));
+      expect(linked).toEqual([
+        { source: 'n:events/2026-11-01/card', target: 'n:topics/Launch Plan', kind: 'link', weight: 2 },
+      ]);
+      expect(graph.nodes.some((n) => n.path?.startsWith('../'))).toBe(false);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it('turns unresolved links into ghosts and ignores code', () => {
     expect(node('g:not-written-yet')?.kind).toBe('ghost');
     expect(hasLink('link', 'n:wiki/orion', 'g:not-written-yet')).toBe(true);
