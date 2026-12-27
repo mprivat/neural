@@ -38,7 +38,7 @@ const files: Record<string, string> = {
   ].join('\n'),
   'wiki/lyra-engine.md': '# Lyra Engine\n\nA rendering core. [Kickoff notes](meetings/2026-03-02/kickoff.md).\n',
   'wiki/meetings/2026-03-02/kickoff.md': [
-    '# Kickoff',
+    '# Meeting: Kickoff - Telescope Design and Observing Schedule',
     '**Date:** 2026-03-02',
     '**Participants:** Ada Lovelace (A1), Grace Hopper (G2, G3), X9Z, others',
     '',
@@ -85,6 +85,11 @@ describe('buildVaultIndex', () => {
     expect(node('n:notes/2026-02-01-deep-space-network')!.date).toBe('2026-02-01');
     expect(node('n:wiki/meetings/2026-03-02/kickoff')!.date).toBe('2026-03-02');
     expect(node('n:notes/loose')!.title).toBe('Loose');
+  });
+
+  it('keeps the full meeting card title even beyond the usual label length', () => {
+    const meeting = node('n:wiki/meetings/2026-03-02/kickoff')!;
+    expect(meeting.label).toBe('Meeting: Kickoff - Telescope Design and Observing Schedule');
   });
 
   it('resolves wikilinks by title, alias, path and markdown link', () => {

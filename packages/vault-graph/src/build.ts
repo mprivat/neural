@@ -549,7 +549,8 @@ export async function buildVaultIndex(root: string): Promise<VaultIndex> {
       id: note.id,
       kind: 'note',
       title: note.title,
-      label: note.label,
+      // Meeting cards need the subject on screen. Leave the alias used for links and mentions alone.
+      label: note.label.toLowerCase() === 'meeting' ? note.title : note.label,
       cluster: 0,
       path: note.path,
       words: note.words,

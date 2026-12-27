@@ -65,6 +65,7 @@ export class App {
   private readerTimer = 0;
 
   private labelPool: HTMLDivElement[] = [];
+  private labelSizes = new Map<string, DOMRect>();
   private clusterLabels: HTMLDivElement[] = [];
   private frame = 0;
   private sp: ScreenPoint = { x: 0, y: 0, r: 0, visible: false };
@@ -289,6 +290,7 @@ export class App {
         else this.startTour();
       }
     });
+    window.addEventListener('resize', () => this.labelSizes.clear(), { signal });
     window.addEventListener('hashchange', () => this.selectFromHash(), { signal });
     on($('stage'), 'pointerdown', () => this.stopTour());
     on($('stage'), 'wheel', () => this.stopTour());
@@ -709,6 +711,10 @@ export class App {
 
     // Topic names, biggest first, dropping any that would collide with one already placed.
     const placed: Box[] = [];
+    for (const id of ['left', 'right', 'trail', 'dock']) {
+      const rect = $(id).getBoundingClientRect();
+      if (rect.width) placed.push({ x0: rect.left - 6, x1: rect.right + 6, y0: rect.top - 6, y1: rect.bottom + 6 });
+    }
     clusters.forEach((cluster, c) => {
       const label = this.clusterLabels[c]!;
       galaxy.clusterScreen(c, sp);
@@ -729,13 +735,19 @@ export class App {
 
     // Rank the node labels worth showing, then place them without overlaps.
     if (this.frame++ % 2 === 0) {
-      const wanted: { i: number; x: number; y: number; r: number; priority: number }[] = [];
+      const wanted: { i: number; x: number; y: number; r: number; priority: number; className: string; key: string }[] = [];
+      const pending = new Map<string, HTMLDivElement>();
       const consider = (i: number, forced: boolean) => {
         if (!galaxy.isBorn(i)) return;
         galaxy.screenOf(i, sp);
         if (!sp.visible) return;
         if (!forced && sp.r < 15) return;
-        wanted.push({ i, x: sp.x, y: sp.y, r: sp.r, priority: (i === selection ? 1e6 : 0) + (forced ? 1e3 : 0) + sp.r });
+        const { kind, label } = nodes[i]!.data;
+        const className = i === selection ? 'nl sel' : kind === 'section' ? 'nl sub' : 'nl';
+        const key = className + ':' + label;
+        if (!this.labelSizes.has(key) && !pending.has(key)) pending.set(key, el('div', className, label));
+        const priority = (i === selection ? 1e6 : 0) + (forced ? 1e3 : 0) + sp.r;
+        wanted.push({ i, x: sp.x, y: sp.y, r: sp.r, priority, className, key });
       };
       if (selection >= 0) {
         for (let i = 0; i < nodes.length; i++) if (galaxy.inFocus(i)) consider(i, true);
@@ -746,18 +758,22 @@ export class App {
           consider(i, this.searchSet !== null && this.topic < 0 && this.searchSet.size <= 30);
         }
       }
+      // Measure new titles in one layout pass, including any wrapped lines.
+      if (pending.size) {
+        $('labels').append(...pending.values());
+        for (const [key, probe] of pending) this.labelSizes.set(key, probe.getBoundingClientRect());
+        for (const probe of pending.values()) probe.remove();
+      }
       wanted.sort((a, b) => b.priority - a.priority);
 
       let used = 0;
       for (const item of wanted) {
         if (used >= 46) break;
-        const node = nodes[item.i]!;
-        const selected = item.i === selection;
-        const sub = node.data.kind === 'section';
-        const text = node.data.label;
-        const half = (text.length * (selected ? 7.4 : sub ? 5.4 : 6.1)) / 2 + 6;
+        const { width, height } = this.labelSizes.get(item.key)!;
+        const half = width / 2 + 6;
         const y = item.y + Math.max(7, item.r * 0.4) + 3;
-        const box = { x0: item.x - half, x1: item.x + half, y0: y, y1: y + (selected ? 20 : 17) };
+        const box = { x0: item.x - half, x1: item.x + half, y0: y - 2, y1: y + height + 2 };
+        if (box.x0 < 0 || box.x1 > window.innerWidth || box.y0 < 0 || box.y1 > window.innerHeight) continue;
         if (placed.some((p) => overlaps(p, box))) continue;
         placed.push(box);
         let label = this.labelPool[used];
@@ -768,9 +784,9 @@ export class App {
         }
         if (label.dataset.node !== String(item.i)) {
           label.dataset.node = String(item.i);
-          label.textContent = text;
+          label.textContent = nodes[item.i]!.data.label;
         }
-        label.className = `nl${selected ? ' sel' : sub ? ' sub' : ''}`;
+        label.className = item.className;
         label.style.opacity = '1';
         label.style.transform = `translate(-50%, 0) translate(${item.x.toFixed(1)}px, ${y.toFixed(1)}px)`;
         used += 1;

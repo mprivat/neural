@@ -877,6 +877,11 @@ kbd {
 }
 
 .nl {
+  width: max-content;
+  max-width: min(320px, calc(100vw - 2 * var(--gap)));
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   font-size: 11px;
   color: rgba(226, 233, 255, 0.86);
 }
